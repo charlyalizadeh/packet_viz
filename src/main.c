@@ -39,6 +39,7 @@ void run() {
 }
 
 int main() {
-    download_MaxMind();
+    int result = download_MaxMind();
+    printf("%d\n", result);
     //run();
 }
