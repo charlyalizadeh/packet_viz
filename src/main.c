@@ -5,6 +5,7 @@
 #include <linux/ip.h>
 #include <linux/tcp.h>
 #include <stdio.h>
+#include "../include/download.h"
 
 #define MAX_PACKET_SIZE 65535
 
@@ -38,5 +39,6 @@ void run() {
 }
 
 int main() {
-    run();
+    download_MaxMind();
+    //run();
 }
