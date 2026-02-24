@@ -1,90 +1,60 @@
 #include "../include/download.h"
 
-
 /* UTILITIES */
-// INI handling
-static int handler(void* user, const char* section, const char* name, const char* value) {
+static int handler(void *user, const char *section, const char *name,
+                   const char *value) {
     if(!user || !section || !name || !value)
-        return -1;
+        return EXIT_SUCCESS;
 
-    StrMap* sm;
+    StrMap *sm;
     char key[255]; // Should be enough
-    
-    sm = (StrMap*)user;
-    snprintf(key, sizeof(key), "%s_%s", section, name);
-    sm_put(sm, key, value);
 
-    return 1;
+    sm = (StrMap *)user;
+    if(snprintf(key, sizeof(key), "%s_%s", section, name) < 0)
+        return EXIT_FAILURE;
+    if(sm_put(sm, key, value) == 0)
+        return EXIT_FAILURE;
+
+    return EXIT_SUCCESS;
 }
 static void iter(const char *key, const char *value, const void *obj) {
     printf("%s: %s\n", key, value);
 }
-// Source: https://stackoverflow.com/questions/22059189/read-a-file-as-byte-array
-uint8_t* read_bytes(char* path, long* size) {
-    FILE *fileptr;
-    uint8_t *buffer;
-    long filelen;
-
-    fileptr = fopen(path, "rb");
-    if(!fileptr)
-        return NULL;
-    fseek(fileptr, 0, SEEK_END);
-    filelen = ftell(fileptr);
-    rewind(fileptr);
-
-    buffer = (uint8_t *)malloc(filelen * sizeof(uint8_t));
-    if(!buffer)
-        return NULL;
-    if((long)fread(buffer, 1, filelen, fileptr) != filelen) {
-        fclose(fileptr);
-        free(buffer);
-        return NULL;
+static int bin2str(const unsigned char *bin, char *str, size_t len) {
+    for(size_t i = 0; i < len; i++) {
+        if(sprintf(&str[i * 2], "%.2x", bin[i]) < 0)
+            return EXIT_FAILURE;
     }
-    fclose(fileptr);
-    *size = filelen;
-
-    return buffer;
-}
-int write_bytes(char* path, uint8_t* buffer, size_t n) {
-    FILE *fileptr;
-
-    fileptr = fopen(path, "wb");
-    if(!fileptr)
-        return EXIT_FAILURE;
-    fwrite(buffer, 1, n, fileptr);
-    fclose(fileptr);
+    str[len * 2] = '\0';
 
     return EXIT_SUCCESS;
 }
-void bin2str(unsigned char* bin, char* str, size_t len) {
-    for(size_t i = 0; i < len; i++)
-        sprintf(&str[i * 2], "%.2x", bin[i]);
-    str[len * 2] = '\0';
-}
-int check_SHA256_file(char* file, char* file_SHA256) {
-    uint8_t* bytes;
-    uint8_t* bytes_SHA256;
+static int check_SHA256_file(const char *file, const char *file_SHA256) {
+    uint8_t *bytes;
+    uint8_t *bytes_SHA256;
     long bytes_len;
     long bytes_SHA256_len;
     uint8_t bytes_SHA256_computed_bin[32];
     char bytes_SHA256_computed_str[64];
+    int check_result;
 
     bytes = read_bytes(file, &bytes_len);
     bytes_SHA256 = read_bytes(file_SHA256, &bytes_SHA256_len);
-    SHA256(bytes, bytes_len, (unsigned char*)bytes_SHA256_computed_bin);
-    bin2str((unsigned char*)bytes_SHA256_computed_bin, (char*)bytes_SHA256_computed_str, 32);
-
+    SHA256(bytes, bytes_len, (unsigned char *)bytes_SHA256_computed_bin);
+    bin2str(bytes_SHA256_computed_bin, bytes_SHA256_computed_str, 32);
+    check_result = strncmp((char *)bytes_SHA256,
+                           (char *)bytes_SHA256_computed_str, 64) == 0;
     free(bytes);
     free(bytes_SHA256);
 
-    return strncmp((char*)bytes_SHA256, (char*)bytes_SHA256_computed_str, 64) == 0;
+    return check_result;
 }
 
-
 /* DOWNLOAD */
-int download_file(char* url, char* out, char* username, char* password) {
-    CURL* curl;
-    FILE* file;
+int download_file(const char *url, const char *out, const char *username,
+                  const char *password) {
+    CURL *curl;
+    FILE *file;
     CURLcode curl_code;
 
     curl = curl_easy_init();
@@ -104,32 +74,35 @@ int download_file(char* url, char* out, char* username, char* password) {
 
     return curl_code;
 }
-int download_and_check_SHA256(char* url, char* out, char* url_SHA256, char* username, char* password) {
+int download_and_check_SHA256(const char *url, const char *out,
+                              const char *url_SHA256, const char *username,
+                              const char *password) {
     CURLcode curl_code, curl_code_SHA256;
     int check_result;
 
     curl_code = download_file(url, out, username, password);
     if(curl_code != 0)
         return curl_code;
-    curl_code_SHA256 = download_file(url_SHA256, "temp.sha256", username, password);
+    curl_code_SHA256 =
+        download_file(url_SHA256, "temp.sha256", username, password);
     if(curl_code_SHA256 != 0)
         return EXIT_FAILURE;
     check_result = check_SHA256_file(out, "temp.sha256");
-    remove("temp.SHA256");
-    
+    remove("temp.sha256");
+
     if(check_result == 0)
         return EXIT_SUCCESS;
     else
         return EXIT_FAILURE;
 }
 int download_MaxMind() {
-    char* url_ASN;
-    char* url_ASN_SHA256; 
-    char* url_City;
-    char* url_City_SHA256;
-    char* url_Country;
-    char* url_Country_SHA256;
-    StrMap* sm;
+    char *url_ASN;
+    char *url_ASN_SHA256;
+    char *url_City;
+    char *url_City_SHA256;
+    char *url_Country;
+    char *url_Country_SHA256;
+    StrMap *sm;
     char username[255];
     char password[255];
 
@@ -141,20 +114,32 @@ int download_MaxMind() {
     sm_get(sm, "MaxMind_username", username, 255);
     sm_get(sm, "MaxMind_password", password, 255);
 
-    url_ASN = "https://download.maxmind.com/geoip/databases/GeoLite2-ASN-CSV/download?suffix=zip";
-    url_ASN_SHA256 = "https://download.maxmind.com/geoip/databases/GeoLite2-ASN-CSV/download?suffix=zip.SHA256";
-    url_City = "https://download.maxmind.com/geoip/databases/GeoLite2-City-CSV/download?suffix=zip";
-    url_City_SHA256 = "https://download.maxmind.com/geoip/databases/GeoLite2-City-CSV/download?suffix=zip.SHA256";
-    url_Country = "https://download.maxmind.com/geoip/databases/GeoLite2-Country-CSV/download?suffix=zip";
-    url_Country_SHA256 = "https://download.maxmind.com/geoip/databases/GeoLite2-Country-CSV/download?suffix=zip.SHA256";
+    url_ASN = "https://download.maxmind.com/geoip/databases/GeoLite2-ASN-CSV/"
+              "download?suffix=zip";
+    url_ASN_SHA256 = "https://download.maxmind.com/geoip/databases/"
+                     "GeoLite2-ASN-CSV/download?suffix=zip.SHA256";
+    url_City = "https://download.maxmind.com/geoip/databases/GeoLite2-City-CSV/"
+               "download?suffix=zip";
+    url_City_SHA256 = "https://download.maxmind.com/geoip/databases/"
+                      "GeoLite2-City-CSV/download?suffix=zip.SHA256";
+    url_Country = "https://download.maxmind.com/geoip/databases/"
+                  "GeoLite2-Country-CSV/download?suffix=zip";
+    url_Country_SHA256 = "https://download.maxmind.com/geoip/databases/"
+                         "GeoLite2-Country-CSV/download?suffix=zip.SHA256";
 
-    if(download_and_check_SHA256(url_ASN, "data/maxmind_ASN.zip", url_ASN_SHA256, username, password) != 0)
-        return -2;
-    if(download_and_check_SHA256(url_City, "data/maxmind_city.zip", url_City_SHA256, username, password) != 0)
-        return -2;
-    if(download_and_check_SHA256(url_Country, "data/maxmind_country.zip", url_Country_SHA256, username, password) != 0)
-        return -2;
+    if(download_and_check_SHA256(url_ASN, "data/maxmind_ASN.zip",
+                                 url_ASN_SHA256, username, password) != 0)
+        return EXIT_FAILURE;
+    if(download_and_check_SHA256(url_City, "data/maxmind_city.zip",
+                                 url_City_SHA256, username, password) != 0)
+        return EXIT_FAILURE;
+    if(download_and_check_SHA256(url_Country, "data/maxmind_country.zip",
+                                 url_Country_SHA256, username, password) != 0)
+        return EXIT_FAILURE;
     sm_delete(sm);
+    unzip("data/maxmind_ASN.zip", "data");
+    unzip("data/maxmind_city.zip", "data");
+    unzip("data/maxmind_country.zip", "data");
 
     return EXIT_SUCCESS;
 }
